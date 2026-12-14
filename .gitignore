@@ -1,0 +1,19 @@
+# --- Secrets: never commit these ---
+.env
+*.key
+*.pem
+
+# --- Real firewall configs: keep them in private/ (ignored), never in samples/ ---
+private/
+
+# --- Python junk (generated automatically, not source code) ---
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# --- Editor / OS junk ---
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
