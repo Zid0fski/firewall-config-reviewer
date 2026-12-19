@@ -82,3 +82,18 @@ def test_member_of_unused_group_is_unused():
     f = findings_for('edit 1\nset action accept\nset srcaddr "all"\nset dstaddr "all"\nset service "HTTP"\nnext\n', extra=objs)
     unused = {x["evidence"].get("object") for x in f if x["check"] == "unused_object"}
     assert {"H_OLD_01", "G_DEAD"} <= unused
+
+
+def test_every_finding_has_a_safe_fix():
+    # v0.3.2: fixes come from Python templates; none may recommend opening everything
+    conf = parse_fortigate((Path(__file__).resolve().parent.parent / "samples" / "fortigate-lab.conf").read_text())
+    for f in run_all_checks(conf):
+        assert f["fix"].strip()                                        # every finding has a fix
+        assert "service to 'ALL'" not in f["fix"] and "to 'all'" not in f["fix"]   # never "open everything"
+
+
+def test_logging_fix_uses_a_real_fortigate_value():
+    f = findings_for('edit 5\nset action accept\nset srcaddr "N_LAN"\nset dstaddr "N_SRV"\n'
+                     'set service "HTTPS"\nset logtraffic disable\nnext\n')
+    fix = [x["fix"] for x in f if x["check"] == "logging_disabled"][0]
+    assert "set logtraffic all" in fix                                 # not the invented 'enable'

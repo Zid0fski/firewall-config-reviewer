@@ -15,6 +15,23 @@ INSECURE_PORTS = {23: ("Telnet", "high"), 21: ("FTP", "high"), 161: ("SNMP", "me
 BUILTIN_SERVICE_PORTS = {"TELNET": 23, "FTP": 21, "SNMP": 161}  # FortiGate predefined service names
 
 
+# Fix templates (v0.3.2): safe, generic recommendations. Never suggest 'all' or 'ALL' as a fix.
+FIX_ANY_ANY = ("Replace 'all' in srcaddr and dstaddr with address objects for only the hosts or networks "
+               "that need this access, and replace service ALL with the specific services required.")
+FIX_ALL_SERVICES = "Replace service ALL with only the services this traffic actually needs (for example HTTPS)."
+FIX_UNTRUSTED = ("Limit this rule to specific source and destination address objects and only the required "
+                 "services. If the access is not needed, set action deny or delete the rule.")
+FIX_MGMT_POLICY = ("Delete this rule or set action deny. Reach the management network only through a VPN "
+                   "from trusted admin machines.")
+FIX_INSECURE = {
+    "Telnet": "Replace Telnet with SSH on the target devices, then remove the Telnet service from this rule.",
+    "FTP": "Replace FTP with SFTP or FTPS, then remove the FTP service from this rule.",
+    "SNMP": "Use SNMPv3 (encrypted and authenticated) and limit this rule to the monitoring server's address.",
+}
+FIX_LOGGING = "Add 'set logtraffic all' to this policy (or 'set logtraffic utm' to log only security events)."
+FIX_DISABLED = "Delete the policy if it is no longer needed, or document why it is kept."
+
+
 # ---------- small helpers ----------
 def vals(p, key, default):
     """Values of a setting as a list, or FortiGate's default if the line is missing."""
@@ -29,8 +46,9 @@ def is_accept(p):
     return vals(p, "action", ["deny"])[0] == "accept"      # missing action = deny (default)
 
 
-def finding(check, severity, p, detail, evidence_keys):
-    """Build one finding as a dict. Evidence = the exact settings that triggered it."""
+def finding(check, severity, p, detail, evidence_keys, fix):
+    """Build one finding as a dict. Evidence = the exact settings that triggered it.
+    v0.3.2: the fix is a fixed, tested template written here in Python, never by the LLM."""
     return {
         "check": check,                                     # which check found it
         "severity": severity,                               # critical / high / medium / low / info
@@ -38,6 +56,7 @@ def finding(check, severity, p, detail, evidence_keys):
         "policy_name": vals(p, "name", [""])[0] if p else None,
         "detail": detail,                                   # one plain sentence
         "evidence": {k: p.get(k) for k in evidence_keys} if p else {},  # settings as parsed
+        "fix": fix,                                         # deterministic, safe recommendation
     }
 
 
@@ -68,7 +87,7 @@ def check_any_any(policies):
         if is_enabled(p) and is_accept(p) and "all" in vals(p, "srcaddr", []) and "all" in vals(p, "dstaddr", []):
             sev = "critical" if "ALL" in vals(p, "service", []) else "high"
             out.append(finding("any_any", sev, p, "Allows any source to any destination.",
-                               ["srcintf", "dstintf", "srcaddr", "dstaddr", "service"]))
+                               ["srcintf", "dstintf", "srcaddr", "dstaddr", "service"], FIX_ANY_ANY))
     return out
 
 
@@ -77,7 +96,7 @@ def check_all_services(policies):
     for p in policies:
         if is_enabled(p) and is_accept(p) and "ALL" in vals(p, "service", []):
             out.append(finding("all_services", "high", p, "Allows every service/port instead of specific ones.",
-                               ["srcintf", "dstintf", "service"]))
+                               ["srcintf", "dstintf", "service"], FIX_ALL_SERVICES))
     return out
 
 
@@ -95,7 +114,7 @@ def check_untrusted_to_trusted(policies):
                     sev = "high" if ts == 0 else "medium"   # from internet/guest = high
                     out.append(finding("untrusted_to_trusted", sev, p,
                                        f"Allows traffic from less trusted zone '{s}' into more trusted zone '{d}'.",
-                                       ["srcintf", "dstintf", "srcaddr", "dstaddr", "service"]))
+                                       ["srcintf", "dstintf", "srcaddr", "dstaddr", "service"], FIX_UNTRUSTED))
     return out
 
 
@@ -105,7 +124,9 @@ def check_exposed_management(conf, policies):
         exposed = ADMIN_PROTOCOLS & set(iface.get("allowaccess", []))
         if ZONE_TRUST.get(name) == 0 and exposed:
             f = finding("exposed_management", "critical", None,
-                        f"Interface '{name}' (untrusted zone) allows firewall admin access: {', '.join(sorted(exposed))}.", [])
+                        f"Interface '{name}' (untrusted zone) allows firewall admin access: {', '.join(sorted(exposed))}.", [],
+                        f"On interface '{name}', remove {', '.join(sorted(exposed))} from allowaccess (keep only ping, "
+                        "or nothing). Manage the firewall from the mgmt network or over a VPN.")
             f["evidence"] = {"interface": name, "allowaccess": iface.get("allowaccess")}
             out.append(f)
     for p in policies:                                               # policies into the management zone
@@ -113,7 +134,7 @@ def check_exposed_management(conf, policies):
                 and any(ZONE_TRUST.get(s) == 0 for s in vals(p, "srcintf", [])):
             out.append(finding("exposed_management", "critical", p,
                                "Allows the internet/guest zone into the management network.",
-                               ["srcintf", "dstintf", "srcaddr", "service"]))
+                               ["srcintf", "dstintf", "srcaddr", "service"], FIX_MGMT_POLICY))
     return out
 
 
@@ -127,7 +148,7 @@ def check_insecure_services(conf, policies):
                 if port in ports.get(svc, set()):
                     out.append(finding("insecure_service", sev, p,
                                        f"Allows {proto} (port {port}), which sends data and passwords in cleartext.",
-                                       ["srcintf", "dstintf", "service"]))
+                                       ["srcintf", "dstintf", "service"], FIX_INSECURE[proto]))
     return out
 
 
@@ -136,7 +157,7 @@ def check_logging_disabled(policies):
     for p in policies:
         if is_enabled(p) and is_accept(p) and vals(p, "logtraffic", ["utm"]) == ["disable"]:   # default = utm
             out.append(finding("logging_disabled", "medium", p, "Traffic allowed by this policy is not logged.",
-                               ["logtraffic"]))
+                               ["logtraffic"], FIX_LOGGING))
     return out
 
 
@@ -151,7 +172,8 @@ def check_shadowed(policies):
                     covers(vals(a, "service", []), vals(b, "service", []), "ALL")):
                 out.append(finding("shadowed", "medium", b,
                                    f"Can never match: policy {a['id']} above it already catches all its traffic.",
-                                   ["srcintf", "dstintf", "srcaddr", "dstaddr", "service"]))
+                                   ["srcintf", "dstintf", "srcaddr", "dstaddr", "service"],
+                                   f"Delete this policy, or move it above policy {a['id']} if it was meant to apply first."))
                 break                                            # one shadowing policy is enough
     return out
 
@@ -176,14 +198,15 @@ def check_unused_objects(conf, policies):
                           ("firewall service custom", "service")):
         for name in conf.get(section, {}):
             if name != "all" and name not in used:
-                f = finding("unused_object", "low", None, f"Unused {kind} '{name}' is defined but never referenced.", [])
+                f = finding("unused_object", "low", None, f"Unused {kind} '{name}' is defined but never referenced.", [],
+                            f"Delete the unused {kind} '{name}' after confirming nothing else relies on it.")
                 f["evidence"] = {"object": name, "type": kind}
                 out.append(f)
     return out
 
 
 def check_disabled(policies):
-    return [finding("disabled_policy", "info", p, "Policy is disabled: clutter, review or delete.", ["status"])
+    return [finding("disabled_policy", "info", p, "Policy is disabled: clutter, review or delete.", ["status"], FIX_DISABLED)
             for p in policies if not is_enabled(p)]
 
 
