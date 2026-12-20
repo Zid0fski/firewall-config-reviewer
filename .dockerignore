@@ -1,0 +1,8 @@
+# Files Docker must never send into the build (the "build context").
+private/
+.git/
+*.txt
+!requirements.txt
+__pycache__/
+.pytest_cache/
+.env

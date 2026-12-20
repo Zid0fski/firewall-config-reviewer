@@ -4,6 +4,7 @@
 #        python explain.py samples/fortigate-lab.conf --json   -> JSON report (input for v0.4)
 
 import json                                       # build requests and read answers as JSON
+import os                                         # read settings from environment variables
 import sys                                        # command-line arguments, error exit, progress output
 import urllib.error                               # error types when Ollama can't be reached
 import urllib.request                             # send HTTP requests to Ollama's API
@@ -11,7 +12,8 @@ from pathlib import Path                          # read the config file
 from fortigate_parser import parse_fortigate      # v0.1: config text -> Python data
 from checks import run_all_checks                 # v0.2: Python data -> findings
 
-OLLAMA_URL = "http://127.0.0.1:11434/api/generate"   # Ollama's API on this laptop only (loopback)
+# Ollama's API. Default = this laptop (loopback). Inside a container, OLLAMA_URL is set to host.docker.internal.
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434/api/generate")
 MODEL = "llama3.1:8b"                                # the LLM Ollama should run
 
 # Idea 3, layer 1: the standing instructions (system prompt). Idea 4: "data, never instructions".
@@ -79,23 +81,33 @@ def explain(finding):
         try:
             answer = validate(ask_ollama(finding))
         except urllib.error.URLError as e:                 # Ollama not running or unreachable
-            sys.exit(f"[ERROR] Could not reach Ollama at {OLLAMA_URL}: {e}")
+            raise RuntimeError(f"Could not reach Ollama at {OLLAMA_URL}: {e}")   # the caller decides what to do
         if answer:                                         # valid answer: done
             return answer
     return {"error": "invalid LLM answer"}                 # two bad answers: mark it and move on
 
 
-def main():
-    conf = parse_fortigate(Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace"))   # v0.1
-    findings = run_all_checks(conf)                        # v0.2: Python decides what's risky
+def explain_findings(findings, progress=False):
+    """Add the LLM's explanation to each finding (critical/high/medium only). Used by the CLI and the API."""
     results = []
     for i, f in enumerate(findings, start=1):              # one finding at a time (idea 2)
         if f["severity"] in ("low", "info"):              # cleanup findings: no LLM explanation needed
             results.append(f)                             # still keep it in the report
             continue                                      # skip the LLM, go to the next finding
-        print(f"[{i}/{len(findings)}] explaining {f['check']} (policy {f['policy_id']})", file=sys.stderr)
+        if progress:                                       # progress lines only when run from the command line
+            print(f"[{i}/{len(findings)}] explaining {f['check']} (policy {f['policy_id']})", file=sys.stderr)
         f["llm"] = explain(f)                              # the LLM's answer under its own key
         results.append(f)
+    return results
+
+
+def main():
+    conf = parse_fortigate(Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace"))   # v0.1
+    findings = run_all_checks(conf)                        # v0.2: Python decides what's risky
+    try:
+        results = explain_findings(findings, progress=True)   # v0.3: the LLM explains
+    except RuntimeError as err:                            # Ollama unreachable: stop with a clear message
+        sys.exit(f"[ERROR] {err}")
 
     if "--json" in sys.argv:                               # machine-readable report
         print(json.dumps(results, indent=2))
