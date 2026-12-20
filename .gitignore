@@ -17,3 +17,7 @@ __pycache__/
 .idea/
 Thumbs.db
 .DS_Store
+
+# Outputs of test runs (not source code)
+report*.txt
+review.json

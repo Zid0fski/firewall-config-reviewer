@@ -12,7 +12,7 @@ services:
     restart: unless-stopped              # restart automatically if it crashes or after a reboot
 
   n8n:
-    image: docker.n8n.io/n8nio/n8n:stable    # official n8n image, "stable" release (pin an exact version in v1.0)
+    image: docker.n8n.io/n8nio/n8n:3.6.8     # official n8n image, pinned to the exact version tested with this project
     ports:
       - "127.0.0.1:5678:5678"            # n8n's editor, reachable from this laptop only
     environment:
