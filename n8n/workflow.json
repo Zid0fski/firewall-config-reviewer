@@ -1,0 +1,119 @@
+{
+  "name": "Firewall config review",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Firewall config review",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "config",
+              "fieldType": "file",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.8,
+      "position": [
+        0,
+        0
+      ],
+      "id": "103945a9-003c-4369-a712-55f589aee7e9",
+      "name": "On form submission",
+      "webhookId": "ecf00908-e062-418e-8aaf-a7432db948a9"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/review",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "config"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 600000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        288,
+        0
+      ],
+      "id": "0ce5d4af-77ba-4d3d-8940-c07135a70277",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "chatId": "5327341583",
+        "text": "=Firewall review: {{ $json.file }}\nTotal findings: {{ $json.total }}\nCritical: {{ $json.summary.critical || 0 }} | High: {{ $json.summary.high || 0 }} | Medium: {{ $json.summary.medium || 0 }}\n\nCritical findings:\n{{ $json.findings.filter(f => f.severity === 'critical').map(f => '- ' + f.detail).join('\\n') }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        512,
+        0
+      ],
+      "id": "e5717997-3ac0-4de8-976e-bec0f8296c25",
+      "name": "Send a text message",
+      "webhookId": "f5778efa-47f2-4e9e-99ec-170c4c4cf56f",
+      "credentials": {
+        "telegramApi": {
+          "id": "VDjuYOcX6b5HV3BJ",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "On form submission": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "39bc3677-f64a-4855-86a2-2c3b7c945f92",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "da968fea20a30ca7f421e48395e3eee5ce33b9b53b28bac6980feff496d3376f"
+  },
+  "nodeGroups": [],
+  "id": "5ktBxhidqv6gTAYf",
+  "tags": []
+}

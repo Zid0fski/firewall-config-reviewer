@@ -1,0 +1,29 @@
+# docker-compose.yml - start the reviewer API and n8n together with one command:
+#   docker compose up -d --build
+# Compose puts both containers on one private network where each service name works as a hostname:
+# n8n reaches the API at http://api:8000
+
+services:
+  api:                                   # service name = hostname "api" on the compose network
+    build: .                             # build the image from the Dockerfile in this folder
+    image: fw-reviewer                   # name of the built image
+    ports:
+      - "127.0.0.1:8000:8000"            # reachable from this laptop only (for testing with curl)
+    restart: unless-stopped              # restart automatically if it crashes or after a reboot
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:stable    # official n8n image, "stable" release (pin an exact version in v1.0)
+    ports:
+      - "127.0.0.1:5678:5678"            # n8n's editor, reachable from this laptop only
+    environment:
+      - GENERIC_TIMEZONE=Africa/Casablanca   # timezone for schedules
+      - TZ=Africa/Casablanca                 # timezone for the container's clock
+      - N8N_DIAGNOSTICS_ENABLED=false        # don't send usage telemetry
+    volumes:
+      - n8n_data:/home/node/.n8n         # keep workflows and credentials when the container is recreated
+    depends_on:
+      - api                              # start the API first
+    restart: unless-stopped
+
+volumes:
+  n8n_data:                              # a named volume managed by Docker (stored outside the container)
